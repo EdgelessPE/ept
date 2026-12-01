@@ -7,12 +7,14 @@ on:
     tags-ignore:
       - "**"
     paths:
+      - "Cargo.lock"
       - "crates/**"
       - "examples/**"
       - "crates/**/Cargo.toml"
       - ".github/workflows/run-unit-test.yml"
   pull_request:
     paths:
+      - "Cargo.lock"
       - "crates/**"
       - "examples/**"
       - "crates/**/Cargo.toml"
