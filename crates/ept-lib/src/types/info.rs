@@ -406,23 +406,37 @@ fn test_info() {
             package: demo_pkg,
         }),
     };
-    println!(
-        "{}",
-        info.fmt_print(
-            FmtPrintCaller::Install(crate::utils::fmt_print::PackageSource::Mirror(
-                "Official".to_string()
-            )),
-            true
+    use crate::utils::fmt_print::PackageSource;
+
+    let install = info
+        .fmt_print(
+            FmtPrintCaller::Install(PackageSource::Mirror("Official".to_string())),
+            true,
         )
-        .unwrap()
-    );
-    println!(
-        "{}",
-        info.fmt_brief_print(FmtPrintCaller::Update(
-            crate::utils::fmt_print::PackageSource::Url("https://114.514/sodayo.nep".to_string())
-        ))
-        .unwrap()
-    );
+        .unwrap();
+    assert!(install.contains("Mirror 'Official'"));
+    assert!(install.contains("📝 Description"));
+    assert!(install.contains("🛡️ Permissions"));
+    assert!(install.contains("cmd.exe"));
+
+    let mut update_info = info.clone();
+    update_info.target = update_info.online.clone().unwrap();
+    let update = update_info
+        .fmt_brief_print(FmtPrintCaller::Update(PackageSource::Url(
+            "https://example.test/vscode.nep".to_string(),
+        )))
+        .unwrap();
+    assert!(update.contains("https://example.test/vscode.nep"));
+    assert!(update.contains("1.77.3 ➡️  1.77.4"));
+    assert!(update.contains("Sensitive"));
+    assert!(update.contains("Important"));
+
+    let plain = info.fmt_print(FmtPrintCaller::Info, false).unwrap();
+    assert!(plain.contains("1.77.3 ➡️  1.77.4"));
+    assert!(plain.contains("Description"));
+    assert!(plain.contains("cmd.exe"));
+    assert!(!plain.contains("📝"));
+    assert!(!plain.contains("🛡️"));
 }
 
 #[test]
@@ -459,4 +473,39 @@ fn test_update_info_format_success() {
     assert!(output.contains("updated successfully"));
     assert!(output.contains("1.0.0"));
     assert!(output.contains("1.1.0"));
+}
+
+#[test]
+fn test_info_version_tips_follow_local_and_online_state() {
+    let mut info = Info {
+        name: "VSCode".to_string(),
+        scope: "Microsoft".to_string(),
+        target: InfoDiff {
+            version: "1.8.0".to_string(),
+            authors: vec![],
+        },
+        local: None,
+        online: None,
+        meta: None,
+    };
+
+    let (title, source) = info.get_common_tips(&FmtPrintCaller::Info).unwrap();
+    assert!(title.ends_with("(1.8.0)\n"));
+    assert!(source.is_empty());
+
+    info.online = Some(InfoDiff {
+        version: "1.9.0".to_string(),
+        authors: vec![],
+    });
+    let (title, _) = info.get_common_tips(&FmtPrintCaller::Info).unwrap();
+    assert!(title.ends_with("(1.9.0)\n"));
+
+    info.local = info.online.clone();
+    let (title, _) = info.get_common_tips(&FmtPrintCaller::Info).unwrap();
+    assert!(title.ends_with("(✅ 1.9.0)\n"));
+    let (title, _) = info.get_common_tips(&FmtPrintCaller::Uninstall).unwrap();
+    assert!(title.ends_with("(1.9.0)\n"));
+
+    info.online.as_mut().unwrap().version = "broken".to_string();
+    assert!(info.get_common_tips(&FmtPrintCaller::Info).is_err());
 }

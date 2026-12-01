@@ -185,14 +185,14 @@ pub fn mirror_remove(ctx: &RuntimeContext, name: &str) -> Result<()> {
 
 #[test]
 fn test_mirror() {
-    use crate::entrances::search;
     use crate::utils::test::_default_test_cfg;
     use crate::utils::test::_run_mirror_mock_server;
     use std::fs::{remove_dir_all, rename};
     use std::thread::sleep;
     use std::time::Duration;
 
-    let cfg = &_default_test_cfg();
+    let ept = crate::EptInstance::new(_default_test_cfg());
+    let cfg = ept.runtime_ctx();
 
     // 备份原有的镜像文件夹
     let origin_p = get_path_mirror(cfg).unwrap();
@@ -205,19 +205,19 @@ fn test_mirror() {
             rename(&origin_p, &bak_p).unwrap();
         }
     }
-    assert!(mirror_list(cfg).unwrap().is_empty());
+    assert!(ept.mirror_list().unwrap().is_empty());
 
     // 此时搜不到内容
-    assert!(search(cfg, "vscode", false).is_err());
+    assert!(ept.search("vscode", false).is_err());
 
     // 启动 mock 服务器
     let mock_url = _run_mirror_mock_server();
 
     // 测试添加
-    mirror_add(cfg, &mock_url, None).unwrap();
+    ept.mirror_add(&mock_url, None).unwrap();
 
     // 测试列出
-    let ls = mirror_list(cfg).unwrap();
+    let ls = ept.mirror_list().unwrap();
     assert_eq!(ls.len(), 1);
     let mirror_info = ls.first().unwrap();
     let old_update_time = mirror_info.updated_at;
@@ -232,13 +232,13 @@ fn test_mirror() {
         from_mirror: Some("mock-server".to_string()),
     }];
     // 精准名称
-    let search_res = search(cfg, "vscode", false).unwrap();
+    let search_res = ept.search("vscode", false).unwrap();
     assert_eq!(search_res, expected_res);
     // 大小写不敏感别名
-    let search_res = search(cfg, "Code", false).unwrap();
+    let search_res = ept.search("Code", false).unwrap();
     assert_eq!(search_res, expected_res);
     // 大小写不敏感名称
-    let search_res = search(cfg, "FIREFOx", false).unwrap();
+    let search_res = ept.search("FIREFOx", false).unwrap();
     assert_eq!(
         search_res,
         vec![crate::types::mirror::SearchResult {
@@ -250,10 +250,10 @@ fn test_mirror() {
         }]
     );
     // Tag 搜索
-    let search_res = search(cfg, "ELECTRON", false).unwrap();
+    let search_res = ept.search("ELECTRON", false).unwrap();
     assert_eq!(search_res, expected_res);
     // 二进制搜索
-    let search_res = search(cfg, "ntpd", false).unwrap();
+    let search_res = ept.search("ntpd", false).unwrap();
     assert_eq!(
         search_res,
         vec![crate::types::mirror::SearchResult {
@@ -265,14 +265,17 @@ fn test_mirror() {
         }]
     );
     // 正则名称
-    let search_res = search(cfg, r"vs\w+", true).unwrap();
+    let search_res = ept.search(r"vs\w+", true).unwrap();
     assert_eq!(search_res, expected_res);
-    assert!(search(cfg, "microsoft", false).is_err());
+    assert!(ept.search("microsoft", false).is_err());
+
+    let err = ept.search("[", true).unwrap_err();
+    assert!(err.to_string().contains("Invalid regex"));
 
     // 测试更新
     sleep(Duration::from_micros(100));
-    mirror_update(cfg, "mock-server").unwrap();
-    let ls = mirror_list(cfg).unwrap();
+    ept.mirror_update("mock-server").unwrap();
+    let ls = ept.mirror_list().unwrap();
     let mirror_info = ls.first().unwrap();
     assert!(
         mirror_info
@@ -283,8 +286,8 @@ fn test_mirror() {
     );
 
     // 测试移除
-    mirror_remove(cfg, "mock-server").unwrap();
-    assert!(mirror_list(cfg).unwrap().is_empty());
+    ept.mirror_remove("mock-server").unwrap();
+    assert!(ept.mirror_list().unwrap().is_empty());
 
     // 还原原有的镜像文件夹
     if has_origin_mirror {

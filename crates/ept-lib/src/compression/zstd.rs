@@ -63,3 +63,28 @@ fn test_decompress_zstd() {
 
     assert!(target.exists());
 }
+
+#[test]
+fn test_fast_decompress_zstd_retries_with_larger_buffer() {
+    // 随机样式的前缀加上易压缩的尾部，使数据只能放入第二次分配的缓冲区。
+    let mut seed = 0x59e2_a1c8_761b_321d_u64;
+    let mut payload = Vec::new();
+    for _ in 0..(160 * 1024 / 8) {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        payload.extend_from_slice(&seed.to_le_bytes());
+    }
+    payload.resize(1280 * 1024, 0);
+
+    let compressed = zstd::bulk::compress(&payload, 0).unwrap();
+    assert!(max(compressed.len() * 6, 1024 * 1024) < payload.len());
+    assert!(max(compressed.len() * 10, 1024 * 1024) >= payload.len());
+    assert_eq!(fast_decompress_zstd(&compressed).unwrap(), payload);
+}
+
+#[test]
+fn test_fast_decompress_zstd_rejects_invalid_frame() {
+    let err = fast_decompress_zstd(b"not a zstd frame").unwrap_err();
+    assert!(err.to_string().contains("Failed to fast decompress"));
+}
