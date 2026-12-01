@@ -112,7 +112,7 @@ fn test_config() {
     use crate::utils::test::_default_test_cfg;
     use std::{fs, path::Path};
 
-    let config = _default_test_cfg();
+    let config = crate::EptInstance::new(_default_test_cfg());
 
     // 校对函数，同时检查 API 返回和本地文件
     fn checker(answer: Cfg) {
@@ -138,25 +138,61 @@ fn test_config() {
     let answer_cfg_init = _default_test_cfg();
 
     // 测试初始化
-    config_init(&config).unwrap();
+    config.config_init().unwrap();
     checker(answer_cfg_init.cfg.clone());
 
     // 测试 set
     let mut new_cfg = answer_cfg_init.clone();
     let new_base = "C:/Users/Public/Music".to_string();
     new_cfg.cfg.local.base.clone_from(&new_base);
-    assert!(config_set(&config, "local", "base", "114514").is_err());
-    config_set(&config, "local", "base", &new_base).unwrap();
+    assert!(config.config_set("local", "base", "114514").is_err());
+    config.config_set("local", "base", &new_base).unwrap();
 
     // 测试 get
-    let get_base = config_get(&config, "local", "base").unwrap();
+    let get_base = config.config_get("local", "base").unwrap();
     assert_eq!(get_base, new_base);
 
     // 测试 list
-    assert_eq!(config_list(&config).unwrap(), format!("{:#?}", new_cfg.cfg));
+    assert_eq!(config.config_list().unwrap(), format!("{:#?}", new_cfg.cfg));
 
     // 测试 which
-    assert_eq!(config_which().unwrap(), FILE_NAME.to_string());
+    assert_eq!(config.config_which().unwrap(), FILE_NAME.to_string());
+
+    // 部分配置应从文件读取显式值，并为缺失字段补上默认值。
+    let base_value = Value::String(std::env::temp_dir().to_string_lossy().into_owned());
+    fs::write(
+        FILE_NAME,
+        format!("[local]\nbase = {base_value}\nenable_cache = false\n"),
+    )
+    .unwrap();
+    let loaded = Cfg::init().unwrap();
+    assert_eq!(loaded.local.base, std::env::temp_dir().to_string_lossy());
+    assert!(!loaded.local.enable_cache);
+    assert_eq!(loaded.local.cache_valid_duration, "30d");
+    assert_eq!(loaded.online.mirror_update_interval, "1d");
+
+    for (content, expected) in [
+        (
+            "[local]\nbase = 'relative'\n".to_string(),
+            "should be absolute path",
+        ),
+        (
+            format!("[local]\nbase = {base_value}\n[online]\nmirror_update_interval = 'invalid'\n"),
+            "online.mirror_update_interval",
+        ),
+        ("[local]\nbase = 3\n[".to_string(), "Failed to build config"),
+    ] {
+        fs::write(FILE_NAME, content).unwrap();
+        let err = Cfg::init().unwrap_err().to_string();
+        assert!(err.contains(expected), "{err}");
+    }
+
+    let err = config.config_get("missing-table", "base").unwrap_err();
+    assert!(err.to_string().contains("Failed to find table"));
+    let err = config.config_get("local", "missing-key").unwrap_err();
+    assert!(err.to_string().contains("Failed to find key"));
+    let err = config.config_get("local", "enable_cache").unwrap_err();
+    assert!(err.to_string().contains("to string"));
 
     // 还原现场
     if let Some(text) = scene_opt {

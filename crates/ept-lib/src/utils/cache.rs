@@ -143,3 +143,88 @@ fn test_restore_cache_not_found() {
     assert!(result.is_ok());
     assert!(!result.unwrap());
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::utils::{random::random_short_string, test::_default_test_cfg};
+    use std::{
+        fs::{self, File, FileTimes},
+        path::PathBuf,
+        time::Duration,
+    };
+
+    struct TestDir(PathBuf);
+
+    impl TestDir {
+        fn new() -> Self {
+            let path = std::env::temp_dir().join(format!("ept-cache-{}", random_short_string()));
+            fs::create_dir(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn test_cache_round_trip_and_copy_errors() {
+        let root = TestDir::new();
+        let cache_dir = root.0.join("cache");
+        let key = "package.nep".to_string();
+        let cache_entry = Some((cache_dir.clone(), key.clone()));
+        let source = root.0.join("source.nep");
+        let restored = root.0.join("restored.nep");
+        let bytes = b"cached package contents";
+
+        let err = spawn_cache(CacheCtx(true, source.clone(), cache_entry.clone())).unwrap_err();
+        assert!(err.to_string().contains("Failed to store cache file"));
+        assert!(!cache_dir.join(&key).exists());
+
+        fs::write(&source, bytes).unwrap();
+        spawn_cache(CacheCtx(true, source.clone(), cache_entry.clone())).unwrap();
+        assert_eq!(fs::read(cache_dir.join(&key)).unwrap(), bytes);
+        fs::remove_file(&source).unwrap();
+
+        let missing_parent = root.0.join("missing").join("restored.nep");
+        let err =
+            restore_cache(CacheCtx(true, missing_parent, cache_entry.clone()), &key).unwrap_err();
+        assert!(err.to_string().contains("Failed to restore cache"));
+
+        assert!(restore_cache(CacheCtx(true, restored.clone(), cache_entry), &key).unwrap());
+        assert_eq!(fs::read(&restored).unwrap(), bytes);
+    }
+
+    #[test]
+    fn test_clean_cache_keeps_recent_files_and_directories() {
+        let root = TestDir::new();
+        let mut ctx = _default_test_cfg();
+        ctx.cfg.local.base = p2s!(&root.0);
+        ctx.cfg.local.cache_valid_duration = "1d".to_string();
+
+        let cache = get_path_cache(&ctx).unwrap();
+        let expired = cache.join("expired.nep");
+        let recent = cache.join("recent.nep");
+        let nested = cache.join("nested");
+        let old_time = SystemTime::now() - Duration::from_secs(2 * 24 * 60 * 60);
+        File::create(&expired)
+            .unwrap()
+            .set_times(FileTimes::new().set_modified(old_time))
+            .unwrap();
+        fs::write(&recent, b"still valid").unwrap();
+        fs::create_dir(&nested).unwrap();
+        fs::write(nested.join("keep"), b"not a cache entry").unwrap();
+
+        clean_cache(&ctx).unwrap();
+        assert!(!expired.exists());
+        assert_eq!(fs::read(recent).unwrap(), b"still valid");
+        assert_eq!(fs::read(nested.join("keep")).unwrap(), b"not a cache entry");
+
+        ctx.cfg.local.cache_valid_duration = "not a duration".to_string();
+        let err = clean_cache(&ctx).unwrap_err();
+        assert!(err.to_string().contains("local.cache_valid_duration"));
+    }
+}
