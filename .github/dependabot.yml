@@ -9,7 +9,11 @@ updates:
     directory: "/" # Location of package manifests
     schedule:
       interval: "weekly"
+    # Temporarily disable routine version updates; remove this limit to resume.
+    open-pull-requests-limit: 0
   - package-ecosystem: "npm" # See documentation for possible values
     directory: "/" # Location of package manifests
     schedule:
       interval: "weekly"
+    # Temporarily disable routine version updates; remove this limit to resume.
+    open-pull-requests-limit: 0
